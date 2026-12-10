@@ -1283,7 +1283,11 @@ test("verify por la CLI sale con código 6 si una comprobación falla", () => {
 
 // Escenario 14 y CB-13/CB-14: la guía del paso 0 de SKILL.md.
 const skillMd = () => read("SKILL.md");
-const flujo = (text) => text.slice(text.indexOf("#### Flujo"), text.indexOf("#### Motivos de fallo"));
+// El detalle de la guía, de las menciones y de los fallos de verify vive en references/.
+const guiaBot = () => read("references/bot-guide.md");
+const menciones = () => read("references/mentions.md");
+const fallosVerify = () => read("references/verify-failures.md");
+const flujo = (text) => text.slice(text.indexOf("#### Flujo"), text.indexOf("Si `verify` falla, lee"));
 const paso0 = (text) => {
   const f = flujo(text);
   return f.slice(f.indexOf("0. **"), f.indexOf("\n1. "));
@@ -1300,15 +1304,15 @@ test("SKILL.md: el paso 0 va antes de detect", () => {
 });
 
 test("SKILL.md: no pide activar ningún intent privilegiado", () => {
-  const text = skillMd();
+  const text = skillMd() + guiaBot();
   for (const intent of [/Server Members Intent/i, /Message Content/i, /Presence/]) assert.ok(!intent.test(text), String(intent));
-  assert.match(paso0(text), /Privileged Gateway Intents/);
-  assert.match(paso0(text), /desactivados/);
-  assert.match(paso0(text), /No pidas activar ninguno/);
+  assert.match(guiaBot(), /Privileged Gateway Intents/);
+  assert.match(guiaBot(), /desactivados/);
+  assert.match(guiaBot(), /No pidas activar ninguno/);
 });
 
 test("SKILL.md: el enlace de invitación lleva scope=bot y permissions=3072, sin Mention Everyone", () => {
-  const links = skillMd().match(/https:\/\/discord\.com\/oauth2\/authorize\?[^\s`)]+/g) ?? [];
+  const links = (skillMd() + guiaBot()).match(/https:\/\/discord\.com\/oauth2\/authorize\?[^\s`)]+/g) ?? [];
   assert.ok(links.length >= 1);
   for (const link of links) {
     const url = new URL(link);
@@ -1319,8 +1323,9 @@ test("SKILL.md: el enlace de invitación lleva scope=bot y permissions=3072, sin
     assert.equal(bits & (1n << 17n), 0n, "Mention Everyone (1<<17) no debe estar");
     assert.equal(bits, (1n << 10n) | (1n << 11n), "solo View Channel y Send Messages");
   }
-  assert.ok(!/Mention Everyone/i.test(skillMd()));
-  assert.match(paso0(skillMd()), /ID de la aplicación/);
+  assert.ok(!/Mention Everyone/i.test(skillMd() + guiaBot()));
+  assert.match(guiaBot(), /ID de la aplicación/);
+  assert.match(paso0(skillMd()), /references\/bot-guide\.md/);
 });
 
 test("SKILL.md: la description menciona la guía y que verify consulta discord.com", () => {
@@ -1346,7 +1351,7 @@ test("SKILL.md: verify pide confirmación antes de lanzarse y apply no depende d
 });
 
 test("SKILL.md: el token no pasa por el chat y el aviso de .gitignore va antes de pedirlo (CB-14)", () => {
-  const cero = paso0(skillMd());
+  const cero = paso0(skillMd()) + "\n" + guiaBot();
   assert.match(cero, /sin pegarlo en el chat/);
   const gitignore = cero.indexOf(".gitignore");
   assert.ok(gitignore >= 0);
@@ -1357,12 +1362,12 @@ test("SKILL.md: el token no pasa por el chat y el aviso de .gitignore va antes d
 });
 
 test("SKILL.md: un token perdido o mal copiado se regenera con Reset Token (CB-13)", () => {
-  const text = skillMd();
-  assert.match(paso0(text), /Reset Token/);
-  assert.match(paso0(text), /una sola vez/);
-  assert.match(paso0(text), /se perdió/);
-  assert.match(paso0(text), /el anterior deja de valer/);
-  assert.match(text, /\*\*`token` con `fallo` \(HTTP 401\)\*\*[^\n]*Reset Token/);
+  const guia = guiaBot();
+  assert.match(guia, /Reset Token/);
+  assert.match(guia, /una sola vez/);
+  assert.match(guia, /se perdió/);
+  assert.match(guia, /el anterior deja de valer/);
+  assert.match(fallosVerify(), /\*\*`token` con `fallo` \(HTTP 401\)\*\*[^\n]*Reset Token/);
 });
 
 // Escenarios 15 y 22: lo que el agente dice en los recordatorios finales.
@@ -1375,10 +1380,11 @@ const paso = (text, inicio) => {
 
 test("SKILL.md: tras apply informa de DISCORD_USER_MAP y /discord-map", () => {
   const text = skillMd();
-  const aviso = paso(text, "Informa en el chat sobre las menciones");
+  const aviso = paso(text, "Informa sobre las menciones");
   assert.ok(aviso.numero > paso(text, "Lanza `apply`").numero, "el aviso va después de apply");
   assert.ok(aviso.numero > paso(text, "Recuerda que los workflows").numero, "va junto a los recordatorios finales");
-  const t = aviso.texto;
+  assert.match(aviso.texto, /references\/mentions\.md/);
+  const t = aviso.texto + "\n" + menciones();
   assert.match(t, /sin preguntar los valores de `DISCORD_USER_MAP` ni crear la variable/);
 
   // Cuándo la mención sale sola y qué pasa si los nombres difieren.
