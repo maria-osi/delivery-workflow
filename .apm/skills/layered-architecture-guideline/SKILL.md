@@ -14,7 +14,7 @@ description: "Arquitectura en capas: invariantes, ubicación, nombres y separaci
 ## 2. Contexto y Alcance
 
 - **Cuándo actuar:** Crear un proyecto, añadir una funcionalidad, decidir capa, nombre o separación.
-- **Qué leer:** este fichero; `references/`, solo si lo cita una regla que aplica.
+- **Qué leer:** este fichero; `references/`, solo si lo cita una regla que aplica o el paso lo pide.
 - **Precedencia:** Petición de la persona > `docs/ARCHITECTURE.md` y `docs/STYLE.md` > framework > esta skill. Un INV solo se salta con excepción escrita en `docs/ARCHITECTURE.md`.
 
 Carpeta: opencode, Cursor y Codex `.agents/skills/layered-architecture-guideline`; Claude Code `${CLAUDE_SKILL_DIR}`.
@@ -84,9 +84,7 @@ La variante se elige por lo que hace el código, por módulo:
 - Si no está claro, pregunta a la persona. Si no puedes preguntar, usa la ligera y anótalo en `docs/ARCHITECTURE.md`; el módulo pasa a completa con su primera regla de negocio (**R-GEN-05**).
 - Varios subdominios con poco en común: módulos y, dentro, capas, sobre la estructura existente.
 
-Ligera: presentación, servicios (aplicación + dominio) e infraestructura; repositorios opcionales; datos y funciones; transferencias solo en la frontera exterior. Completa: las cuatro capas; repositorios obligatorios; entidades y value objects; transferencias en todas las fronteras.
-
-La ligera separa presentación e infraestructura y aplica las reglas de errores INV (**R-GEN-05 (INV)**). En la completa, el dominio define las interfaces de repositorio de sus agregados (**R-DOM-05 (DEF)**). Proyecto nuevo: variante invertida. La clásica se documenta en el mapa (**R-GEN-03 (DEF)**). Consultas de solo lectura: transferencias sin entidades; las escrituras no (**R-FLU-07 (DEF)**). Única excepción a **R-GEN-01**.
+Qué incluye cada variante y sus reglas asociadas (R-GEN-03, R-GEN-05, R-DOM-05, R-FLU-07): `references/variants.md`. La ligera separa presentación e infraestructura y aplica las reglas de errores INV (**R-GEN-05**). Proyecto nuevo: variante invertida.
 
 ### Frameworks
 
