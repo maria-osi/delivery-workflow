@@ -7,9 +7,7 @@ description: "Arquitectura en capas: invariantes, ubicación, nombres y separaci
 
 ## 1. Perfil y Rol
 
-- **Rol:** Estándar de arquitectura en capas.
-- **Objetivo:** Cada pieza tiene capa, ruta y frontera.
-- **Tono:** Neutro, en español.
+- **Rol y objetivo:** Estándar de arquitectura en capas: cada pieza tiene capa, ruta y frontera. Tono neutro, en español.
 
 ## 2. Contexto y Alcance
 
