@@ -28,18 +28,21 @@ description: "Orquestador del flujo de entrega: reconoce el momento (pensar la t
    - Antes de crear la issue: si problema, resultado esperado, alcance, comprobación y tipo están claros, créala y explica brevemente por qué; si quedan dudas o contradicciones, usa `help-me-to-think`. Pide cualquier dato que falte antes de continuar.
 3. **Procesamiento:** Llama y continúa sin esperar un sí entre pasos. Confirma el éxito de cada paso antes del siguiente.
    - **Pensar la tarea:** la skill `help-me-to-think`.
-   - **Dejarla escrita**, en este orden:
+   - **Dejarla escrita**, en este orden. Los pasos 1 a 8 los hace `batch-delivery start` en una sola transición del modelo; los scripts de cada skill siguen siendo los que ejecutan git y el forge:
      1. `manage-issue` con tipo (`feat`, `fix`, `docs`, `refactor`, `test`, `chore` o `knowledge`), título en inglés empezando por verbo sin tipo delante, y cuerpo en español con la plantilla del tipo y `say-it-straight` (usa el resumen de `help-me-to-think` si lo hay).
-     2. `issue-spec can-edit N`. Si dice `no`, la spec va en comentario con `issue-spec revision` y el ciclo opera con `--revision` y su huella. Si dice `yes`, toma la huella con `issue-spec top-hash N` (o `issue-spec status N`).
+     2. `issue-spec can-edit N` y, con `yes`, `issue-spec top-hash N`.
      3. `pull-changes` (con `--simple` en simple mode).
      4. `manage-branch` con número, tipo y descripción corta en inglés con guiones (se omite en simple mode).
-     5. `manage-empty-commit` con el número (`chore: open #N`; `--simple` en simple mode).
+     5. `manage-empty-commit` (`chore: open #N`; `--simple` en simple mode).
      6. `launch-push`.
      7. `manage-pr` con rama, título, cuerpo en español con `Closes #` sin número y tipo (`--simple-mode` en simple mode).
      8. `link-pr-to-issue`.
+
+     Antes de lanzarlo, escribe en ficheros temporales el cuerpo de la issue y el de la pull request, y decide tipo, título y descripción de la rama. Lanza `batch-delivery start --type T --title TITULO --issue-body F --pr-title TITULO --pr-body F --branch-desc D` (con `--simple` en simple mode; `--base B` si la rama no sale de la base detectada). Lee su salida corta: `Issue`, `IssueURL`, `Editable`, `Huella`, `Rama`, `PR`, `PRURL` y `Ultimo`. Si `Editable` dice `no`, la spec va en comentario con `issue-spec revision` y el ciclo opera con `--revision` y su huella; con `yes`, usa `Huella`. Si falla, la salida empieza por `Fallo: <paso>` y trae `Completados:` y `Reanudar:`: enseña el diagnóstico de stderr sin inventar título, tipo ni mensaje, corrige la causa y repite el comando con `--issue N` como dice `Reanudar:`, sin crear otra issue, rama ni pull request. Si la persona pide solo una operación, usa la skill de esa operación.
+
      9. Si la persona pidió «solo git», para aquí con la pull request en draft y enlazada.
      10. El ciclo: el lite (ver `references/flows.md`) si el cambio toca como mucho tres ficheros nombrados en la issue y no cumple ninguna de las condiciones de «Ciclo lite» que llevan al completo; el completo en los demás casos.
-     11. `commit-changes` con los ficheros que listaron los subagentes, nombrados uno a uno, tipo de la issue y `Refs #N` en el pie, seguido de `launch-push`. Marca con `issue-spec tick` la primera task de la fase Pull request (`orquestador` o `manage-commit`).
+     11. Elige tú los ficheros que listaron los subagentes (nombrados uno a uno), el tipo y el mensaje del commit (`Refs #N` en el pie), el veredicto y la task de la primera casilla de la fase Pull request (`orquestador` o `manage-commit`), y lanza `batch-delivery finish --issue N --message MENSAJE --file F … --task TASK-NN --expect-top HUELLA [--state Implementada|Fallida] [--revision]`: hace `commit-changes`, `launch-push`, `issue-spec tick` y, con `--state`, `issue-spec state`. Si falla, la salida trae `Fallo:` y `Reanudar:` con `--from <paso>`. Para guardar solo un trozo, usa `commit-changes` y `launch-push` sueltos.
      12. Si la issue tiene `Revisan:`, pide la revisión como en «Que la revisen» y marca la segunda task de la fase Pull request (`orquestador` o `manage-pr`). Si no, para con la pull request en draft y di que la revisión se pide con «que la revisen». En ambos casos di que puede revisarla con «revisa la PR N» y que la issue siguiente va en un chat nuevo.
    - **Crear las issues de un plan (lote):** la persona pide crear las issues de un plan («crea las issues de este plan: …») o abrir el worktree de una issue que esperaba («abre el worktree de #N»). Lee y sigue «Lote» de `references/flows.md`.
    - **Continuar una issue:** la persona dice «continúa #N» en un chat nuevo: otra issue tras entregar o fallar la de la sesión anterior, la misma cuando la pull request ya está cerrada, o una issue de un lote en su worktree, que llega con su rama y su pull request en draft. Lee `issue-spec status N` e `issue-spec rounds N`: sin leer `## Spec`, `## Plan` ni `## Tasks` enteros, obtienes `Estado`, `Huella`, recuento de tasks y `Siguiente`. Con `Estado: Implementada` o `Fallida`, dilo y para. Con `Estado: sin spec`, empieza por la ronda 0. En otro caso, sigue desde la primera task sin marcar con esa huella.
@@ -133,6 +136,7 @@ El **bloque** son las tasks de `code-developer` de la issue. Para el **Ciclo lit
 
 - **Skill `help-me-to-think`:** Pensar la tarea antes de dejarla escrita.
 - **Skill `check-status`:** Estado de rama, modo, token, herramientas, `Modelos:` y PR abierta antes de elegir el momento.
+- **Skill `batch-delivery`:** Agrupa el inicio (pasos 1 a 8 de «Dejarla escrita») y la finalización (paso 11) de la entrega con los scripts de las skills de abajo; para una operación aislada se usan esas skills.
 - **Skills `pull-changes`, `manage-issue`, `manage-branch`, `manage-empty-commit`, `commit-changes`, `launch-push`, `manage-pr` y `link-pr-to-issue`:** Operaciones de git y forge (sin `git add -A`), ejecutadas por el orquestador.
 - **Skills `github-cache`, `assign-reviewers`, `assign-author`, `edit-pull-request`, `manage-draft`, `ready-pull-request` y `close-issue`:** Revisores, estado de la PR y cierre de issues.
 - **Skill `review-pr`:** Revisar el contenido de una pull request con la persona. Solo cuando la pide.
