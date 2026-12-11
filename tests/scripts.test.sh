@@ -436,18 +436,56 @@ git update-ref -d refs/remotes/origin/staging
 check "check-status simple avisa si falta staging" bash -c "'$check_status' | grep -q '^Mode: simple. Falta la rama staging'"
 git fetch -q origin
 
-# pull-changes --simple: adelanta staging y cambia a ella.
+# pull-changes --simple: adelanta staging solo si puede cambiar a ella.
 pull="${skills}/pull-changes/scripts/pull-changes.sh"
-git switch -q -c staging origin/staging 2>/dev/null || git switch -q staging
-git commit -q --allow-empty -m "chore: advance staging"
-git push -q origin staging
-git reset -q --hard HEAD~1
-git switch -q main
+git branch -q staging origin/staging
+pull_staging_before=$(git rev-parse refs/heads/staging)
+printf 'remote-change\n' >>"${work}/solo-admin/.gitignore"
+git -C "${work}/solo-admin" -c user.email=test@example.com -c user.name=Test commit -qam "chore: advance staging"
+pull_remote_after=$(git -C "${work}/solo-admin" rev-parse HEAD)
+git -C "${work}/solo-admin" push -q origin staging
+
 check "pull-changes rechaza un argumento desconocido" bash -c "! '$pull' --otro 2>/dev/null"
+
+printf 'local-staged\n' >>.gitignore
+git add .gitignore
+printf 'local-unstaged\n' >>.gitignore
+pull_main_before=$(git rev-parse HEAD)
+pull_index_before=$(git ls-files --stage)
+pull_file_before=$(git hash-object .gitignore)
+
+check_pull_rejection() {
+  local scenario=$1 expected_staging=$2
+  check "pull-changes --simple falla por conflicto (${scenario})" bash -c "! '$pull' --simple"
+  check "pull-changes actualiza origin/staging al hacer fetch (${scenario})" test "$(git rev-parse origin/staging)" = "$pull_remote_after"
+  check "pull-changes conserva HEAD en main (${scenario})" test "$(git symbolic-ref --short HEAD) $(git rev-parse HEAD)" = "main ${pull_main_before}"
+  check "pull-changes conserva la referencia local de staging (${scenario})" test "$(git rev-parse --quiet --verify refs/heads/staging)" = "$expected_staging"
+  check "pull-changes conserva el índice (${scenario})" test "$(git ls-files --stage)" = "$pull_index_before"
+  check "pull-changes conserva el archivo (${scenario})" test "$(git hash-object .gitignore)" = "$pull_file_before"
+}
+
+check_pull_rejection "con staging local" "$pull_staging_before"
+check "pull-changes sin --simple adelanta staging con cambios en main" "$pull"
+check "pull-changes sin --simple conserva la rama actual" test "$(git symbolic-ref --short HEAD)" = main
+check "pull-changes sin --simple actualiza staging" test "$(git rev-parse refs/heads/staging)" = "$pull_remote_after"
+git branch -q -D staging
+check_pull_rejection "sin staging local" ""
+
+git restore --source=HEAD --staged --worktree .gitignore
+printf 'local-compatible\n' >pull-compatible.txt
+git add pull-compatible.txt
+check "pull-changes --simple crea staging si el cambio es posible" "$pull" --simple
+check "pull-changes --simple crea staging en origin/staging y cambia a ella" test "$(git symbolic-ref --short HEAD) $(git rev-parse HEAD)" = "staging ${pull_remote_after}"
+
+git switch -q main
+git branch -q -f staging "$pull_staging_before"
 check "pull-changes --simple rechaza otra rama base" bash -c "! GIT_WORKFLOW_BASE=main '$pull' --simple 2>/dev/null"
 check "pull-changes --simple funciona" "$pull" --simple
 check "pull-changes --simple deja la rama en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
 check "pull-changes --simple adelanta staging" test "$(git rev-parse HEAD)" = "$(git rev-parse origin/staging)"
+check "pull-changes --simple conserva cambios compatibles" test "$(git status --porcelain -- pull-compatible.txt)" = 'A  pull-compatible.txt'
+check "pull-changes --simple conserva el contenido compatible" test "$(cat pull-compatible.txt)" = local-compatible
+git restore --source=HEAD --staged --worktree pull-compatible.txt
 
 # manage-empty-commit --simple: solo en staging.
 empty="${skills}/manage-empty-commit/scripts/manage-empty-commit.sh"
@@ -673,6 +711,15 @@ for agent in concept-developer concept-tester; do
   check "${agent} recibe el primer id CL-NN libre sin valor por defecto" bash -c "grep -qF 'primer id \`CL-NN\` libre' '${package}/.apm/agents/${agent}.agent.md' && grep -qF 'desde el primer id libre del encargo' '${package}/.apm/agents/${agent}.agent.md' && ! grep -qiE 'por defecto|CL-01 si|empieza en .?CL-01' '${package}/.apm/agents/${agent}.agent.md'"
 done
 check "delivery-workflow cierra el bloque sin gastar ronda" bash -c "grep -qF '**Cierre del bloque:** No gasta ronda.' '$dw'"
+check "delivery-workflow fija el tope de dos concept-developer y dos concept-tester por cierre" grep -qF 'Un cierre lanza como mucho dos `concept-developer` (el encargo de cierre del paso 3.1 y la única corrección del paso 3.5) y dos `concept-tester`' "$dw"
+check "delivery-workflow cuenta el concept-developer del paso 3.7 en el cierre siguiente" grep -qF 'cuenta como la primera llamada del cierre siguiente, no como una extra' "$dw"
+check "delivery-workflow corrige en el paso 3.7 lo de solo documentación sin task" bash -c "grep -qF 'ese \`concept-developer\` las corrige en esa misma llamada y no añade task' '$dw' && grep -qF 'el cierre siguiente lanza solo \`concept-tester\`' '$dw'"
+check "delivery-workflow mantiene la task de code-developer si el fallo pide código" grep -qF 'Si alguna pide cambiar código o tests, también si se mezclan con documentación, añade la task de `code-developer`' "$dw"
+check "concept-developer distingue la comprobación fallida del paso 3.7" bash -c "grep -qF 'corrígelas en esta misma llamada, sin añadir task' '${package}/.apm/agents/concept-developer.agent.md' && grep -qF 'Con comprobaciones fallidas de una ronda de código no cambia' '${package}/.apm/agents/concept-developer.agent.md'"
+for agent in code-developer code-tester concept-developer concept-tester; do
+  check "${agent} escribe el reporte en Reporte: y devuelve 5 líneas" bash -c "grep -qF 'reporte completo en el fichero de la línea \`Reporte:\` del encargo, fuera del repositorio' '${package}/.apm/agents/${agent}.agent.md' && grep -qF 'como mucho 5 líneas' '${package}/.apm/agents/${agent}.agent.md' && grep -qF 'devuelve el reporte completo en el chat y di por qué' '${package}/.apm/agents/${agent}.agent.md'"
+done
+check "concept-tester solo escribe su reporte" grep -qF 'El único fichero que escribe es su reporte' "${package}/.apm/agents/concept-tester.agent.md"
 check "delivery-workflow abre el encargo de cierre de documentación en sesión nueva" grep -qF 'El encargo de documentación final del cierre (paso 3.1) es la excepción: se abre siempre en sesión nueva' "$dw"
 check "delivery-workflow pide concept-developer en sesión nueva para el cierre" grep -qF '`concept-developer` **en sesión nueva**, una sola vez, con el encargo de cierre' "$dw"
 check "delivery-workflow pide cruzar la tabla de documentos antes de cerrar" grep -qF 'Cruza las entradas de la tabla `## Documentos` de `AGENTS.md`' "$dw"
@@ -694,6 +741,13 @@ check "la plantilla de tasks no reserva una task al linter" bash -c "! grep -qi 
 check "delivery-workflow nombra legal-advisor en herramientas" grep -qF '**Subagente `legal-advisor`:**' "$dw"
 check "delivery-workflow acepta en simple mode los cambios descritos en el chat" bash -c "grep -qF 'Puede describirlos en el mismo mensaje' '$dw' && grep -qF 'si el mensaje describe cambios, los lleva con las palabras de la persona' '$dw'"
 check "concept-developer cuenta los cambios pedidos en el chat" grep -qF 'Si el encargo trae cambios pedidos en el chat, cuentan como pedidos' "${package}/.apm/agents/concept-developer.agent.md"
+# delivery-workflow: limpieza del contexto (pasos 2.4, 2.5, 3.1 y 3.7) y listas desde el fichero de reporte (pasos 2.3 y 3.3).
+check "delivery-workflow limpia el contexto entre rondas, antes del cierre y antes del paso 3.7" bash -c '[[ $(grep -cF "resume en pocas líneas la huella, las tasks pendientes" "$1") -ge 4 ]] && [[ $(grep -cF "las observaciones anotadas, las respuestas legales y el primer \`CL-NN\` libre" "$1") -ge 4 ]] && [[ $(grep -cF "no vuelvas a usar" "$1") -ge 4 ]]' _ "$dw"
+check "delivery-workflow conserva el estado final antes del cierre" grep -qF 'el estado final (número de la última ronda y su veredicto)' "$dw"
+check "delivery-workflow descarta el reporte del concept-tester que falló antes del paso 3.7" bash -c 'grep -qF "no vuelvas a usar el reporte del \`concept-tester\` que falló" "$1" && grep -qF "su diff" "$1"' _ "$dw"
+check "delivery-workflow pide Reporte: en el encargo de los cuatro agentes del ciclo, con ruta por llamada y vuelta al chat" bash -c 'grep -qF "El encargo a \`code-developer\`, \`code-tester\`, \`concept-developer\` y \`concept-tester\` añade una línea \`Reporte: <ruta>\`" "$1" && grep -qF "uno por llamada" "$1" && grep -qF "\`<tmp>/delivery-<N>-r<ronda>-<paso>/<agente>.md\`" "$1" && grep -qF "sufijo \`-2\`" "$1" && grep -qF "devuelve el reporte completo en el chat" "$1"' _ "$dw"
+check "delivery-workflow lee las listas del fichero de reporte en los pasos 2.3 y 3.3, con vuelta al chat" bash -c '[[ $(grep -cF "lee el fichero de la línea \`Reporte:\` del encargo: las listas no caben en las 5 líneas. Si ese fichero no existe o el agente devolvió el reporte completo en el chat, las toma de su respuesta" "$1") -ge 2 ]] && grep -qF "Construye el comentario \`<!-- Ronda N -->\` con las 5 líneas de cada agente" "$1" && grep -qF "Construye el comentario \`<!-- Cierre -->\` con las 5 líneas de cada agente" "$1"' _ "$dw"
+check "delivery-workflow no cita ids de la spec de una issue" bash -c "! grep -qE '\\b(RF|RNF|CB|H)-[0-9]{2}\\b' '$dw'"
 
 # setup-discord-notifications: skill instalable y apagada por defecto.
 sd="${skills}/setup-discord-notifications"
@@ -1037,6 +1091,60 @@ check "gh.sh idéntico en las skills" bash -c '
 check "gitlab.mjs igual por skill" bash -c '
   ref='"${skills}/link-pr-to-issue/scripts/gitlab.mjs"'
   for s in edit-pull-request manage-pr; do cmp -s "$ref" '"${skills}"'/$s/scripts/gitlab.mjs || exit 1; done'
+
+# Lote: worktree por issue con la rama base abierta en la copia principal.
+git init -q --bare -b staging "${work}/lote-origin.git"
+git clone -q "${work}/lote-origin.git" "${work}/lote" 2>/dev/null
+cd "${work}/lote"
+git config user.email test@example.com
+git config user.name Test
+git switch -q -c staging
+printf '.env\n.claude/skills/\n.claude/agents/\n.claude/worktrees/\n' >.gitignore
+echo '{}' >package-lock.json
+mkdir -p .claude
+echo '{}' >.claude/launch.json
+git add -A
+git commit -q -m init
+git push -q origin staging
+mkdir -p .claude/skills/demo .claude/agents .claude/worktrees/otra
+echo skill >.claude/skills/demo/SKILL.md
+echo agent >.claude/agents/demo.agent.md
+echo copia >.claude/worktrees/otra/fichero
+echo 'FORGE_TOKEN=lote' >.env
+# Repositorios anidados e ignorados: un worktree de Claude Code y un paquete instalado desde una ruta local.
+git init -q .claude/worktrees/anidado
+mkdir -p apm_modules/_local
+git init -q apm_modules/_local/paquete
+echo 'apm_modules/' >>.git/info/exclude
+git commit -q --allow-empty -m "chore: advance staging"
+git push -q origin staging
+git reset -q --hard HEAD~1
+branch_sh="${skills}/manage-branch/scripts/manage-branch.sh"
+wt="${work}/lote-12"
+check "manage-branch --worktree crea el worktree" "$branch_sh" 12 feat lote-uno --worktree
+check "el worktree está en la rama de la issue" test "$(git -C "$wt" rev-parse --abbrev-ref HEAD)" = 12-feat-lote-uno
+check "la rama del worktree sale de origin/staging" test "$(git -C "$wt" rev-parse HEAD)" = "$(git rev-parse origin/staging)"
+check "la copia principal sigue en staging" test "$(git rev-parse --abbrev-ref HEAD)" = staging
+check "el worktree tiene las skills de la copia principal" test -f "${wt}/.claude/skills/demo/SKILL.md"
+check "el worktree tiene los agentes de la copia principal" test -f "${wt}/.claude/agents/demo.agent.md"
+check "el worktree no copia los worktrees de la herramienta" test ! -e "${wt}/.claude/worktrees"
+check "el worktree no copia repositorios anidados" test ! -e "${wt}/apm_modules"
+check "el worktree enlaza el .env" test "$(cat "${wt}/.env")" = 'FORGE_TOKEN=lote'
+check "el worktree queda sin cambios" test -z "$(git -C "$wt" status --porcelain)"
+check "manage-branch --worktree dice el comando de las dependencias" bash -c "'$branch_sh' 13 fix lote-dos --worktree | grep -qx 'Dependencias: npm ci'"
+check "manage-branch --worktree con la rama ya en un worktree sale con 0" bash -c "'$branch_sh' 12 feat lote-uno --worktree | grep -qx \"Worktree: \$(cd '$wt' && pwd -P)\""
+mkdir "${work}/lote-14"
+check "manage-branch --worktree rechaza una ruta ocupada" bash -c "! '$branch_sh' 14 feat lote-tres --worktree 2>/dev/null"
+check "manage-branch --worktree=RUTA usa esa ruta" "$branch_sh" 15 docs lote-cuatro "--worktree=${work}/lote-otra"
+check "el worktree de --worktree=RUTA está en su rama" test "$(git -C "${work}/lote-otra" rev-parse --abbrev-ref HEAD)" = 15-docs-lote-cuatro
+check "manage-branch --worktree= sin ruta falla" bash -c "! '$branch_sh' 16 feat lote-cinco --worktree= 2>/dev/null"
+cd "$wt"
+check "pull-changes en un worktree sale con 0 con staging abierta en otro" bash -c "'$pull' | grep -q 'staging está abierta en otro worktree'"
+check "pull-changes no mueve staging abierta en otro worktree" test "$(git rev-parse staging)" = "$(git rev-parse origin/staging~1)"
+check "pull-changes --simple en un worktree falla con staging abierta en otro" bash -c "! '$pull' --simple 2>/dev/null"
+cd "${work}/lote"
+check "pull-changes en la copia principal sigue adelantando staging" "$pull"
+check "staging queda en origin/staging" test "$(git rev-parse staging)" = "$(git rev-parse origin/staging)"
 
 
 echo
